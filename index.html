@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Room study | Interactive VR</title>
+  <script src="https://aframe.io/releases/1.6.0/aframe.min.js"></script>
+<style>
+body{margin:0;font:14px system-ui,sans-serif;color:white}
+#panel{position:fixed;top:12px;left:50%;transform:translateX(-50%);width:max-content;max-width:95vw;z-index:9999;text-align:center;background:#112a3ef5;border-radius:14px;padding:6px;box-shadow:0 4px 20px #15283526}
+button{cursor:pointer;font:600 13px system-ui;padding:11px 13px;background:transparent;border:1px solid transparent;border-radius:9px;color:white}
+button:hover,button[aria-pressed=true]{background:#335268;border-color:#7992a1}
+#enter,#exit{background:#77e2c8;color:#102b38}
+i{display:inline-block;width:11px;height:11px;background:var(--c);border-radius:50%;margin-right:6px}
+#status:not(:empty){display:block;font-size:12px;padding:4px}
+@media(max-width:850px){button{font-size:12px;padding:8px 6px}#panel{top:4px;padding:3px}}
+@media(max-width:560px){#panel{width:94vw}button{padding:8px 5px}}
+</style>
+</head>
+<body>
+<div id="panel">
+<span id="design">
+<button onclick="color(red)"><i style="--c:#d9664c"></i>Red Chair</button>
+<button onclick="color(blue)"><i style="--c:#659bd2"></i>Blue Chair</button>
+<button onclick="layout(0)">Layout A</button>
+<button onclick="layout(1)">Layout B</button>
+<button onclick="wall(beige)"><i style="--c:#ead8bd"></i>Beige Wall</button>
+<button onclick="wall(green)"><i style="--c:#90ad98"></i>Green Wall</button>
+<button onclick="resetRoom()">Reset</button>
+</span>
+<button id="enter">Enter VR</button><button id="exit" hidden>Exit VR</button>
+<button id="reset" hidden>Recenter</button><span id="status" aria-live="polite"></span>
+</div>
+  <a-scene vr-mode-ui="enabled: false" background="color: #D9E8F0">
+    <a-box position="0 -0.05 -2" width="5" height="0.1" depth="4" color="#D8C2A8"></a-box>
+    <a-box id="backWall" position="0 1.5 -4" width="5" height="3" depth="0.1" color="#EAD8BD"></a-box>
+    <a-box position="-2.5 1.5 -2" width="0.1" height="3" depth="4" color="#C5D0C9"></a-box>
+    <a-box position="2.5 1.5 -2" width="0.1" height="3" depth="4" color="#C5D0C9"></a-box>
+    <a-entity id="chair" position="0 0 -2.6">
+      <a-box class="chairColor" position="0 0.5 0" width="1" height="0.1" depth="1" color="#BC4934"></a-box>
+      <a-box class="chairColor" position="0 1 -0.45" width="1" height="1" depth="0.1" color="#BC4934"></a-box>
+      <a-box position="-0.4 0.25 -0.4" width="0.1" height="0.5" depth="0.1" color="#644635"></a-box>
+      <a-box position="0.4 0.25 -0.4" width="0.1" height="0.5" depth="0.1" color="#644635"></a-box>
+      <a-box position="-0.4 0.25 0.4" width="0.1" height="0.5" depth="0.1" color="#644635"></a-box>
+      <a-box position="0.4 0.25 0.4" width="0.1" height="0.5" depth="0.1" color="#644635"></a-box>
+    </a-entity>
+    <a-camera id="view" position="0 1.6 0" look-controls="magicWindowTrackingEnabled: false" wasd-controls="acceleration: 18"></a-camera>
+  </a-scene>
+<script>
+const red='#BC4934',blue='#275D89',beige='#EAD8BD',green='#90AD98';
+const buttons=document.querySelectorAll('#design button');
+function mark(i,j){for(let k=i;k<i+2;k++)buttons[k].setAttribute('aria-pressed',k===j);}
+function color(c){
+ document.querySelectorAll('.chairColor').forEach(e=>e.setAttribute('color',c));
+ mark(0,c===red?0:1);
+}
+function moveChair(x){
+ document.querySelector('#chair').setAttribute('position',{x,y:0,z:-2.6});
+ mark(2,x===0?-1:x<0?2:3);
+}
+function wall(c){document.querySelector('#backWall').setAttribute('color',c);mark(4,c===beige?4:5);}
+function layout(i){color(i?blue:red);moveChair(i?1.1:-1.1);wall(i?green:beige);}
+function resetRoom(){color(red);moveChair(0);wall(beige);}
+const scene=document.querySelector('a-scene'), view=document.querySelector('#view');
+const enter=document.querySelector('#enter'), exit=document.querySelector('#exit'), reset=document.querySelector('#reset'), message=document.querySelector('#status');
+function initialise(){
+ resetRoom();
+ const T=AFRAME.THREE, renderer=scene.renderer, stereo=new T.StereoCamera();
+ stereo.eyeSep=0.064; stereo.aspect=0.5;
+ const original=renderer.render.bind(renderer), size=new T.Vector2();
+ let active=false, saved, raw=null, reference=null;
+ const euler=new T.Euler(), q=new T.Quaternion(), z=new T.Vector3(0,0,1), fix=new T.Quaternion(-Math.sqrt(.5),0,0,Math.sqrt(.5));
+
+const rad=T.MathUtils.degToRad;
+ function orientation(e){
+  if(e.alpha==null||e.beta==null||e.gamma==null)return;
+  const angle=screen.orientation?.angle ?? window.orientation ?? 0;
+  euler.set(rad(e.beta),rad(e.alpha),-rad(e.gamma),'YXZ');
+  raw=new T.Quaternion().setFromEuler(euler).multiply(fix).multiply(q.setFromAxisAngle(z,-rad(angle)));
+  if(!reference){reference=raw.clone();message.textContent='Tracking active';}
+  view.object3D.quaternion.copy(saved.rotation).multiply(reference.clone().invert().multiply(raw));
+ }
+ // Render the same scene from two separated eye cameras.
+ renderer.render=function(world,camera){
+  if(!active || camera!==scene.camera)return original(world,camera);
+  camera.updateMatrixWorld(true); stereo.update(camera);
+  renderer.getSize(size); const w=Math.floor(size.x/2), h=size.y;
+  renderer.setScissorTest(true);
+  renderer.setViewport(0,0,w,h);renderer.setScissor(0,0,w,h);original(world,stereo.cameraL);
+  renderer.setViewport(w,0,size.x-w,h);renderer.setScissor(w,0,size.x-w,h);original(world,stereo.cameraR);
+  renderer.setScissorTest(false);renderer.setViewport(0,0,size.x,h);
+ };
+ enter.onclick=async()=>{
+  if(!window.isSecureContext){message.textContent='Use HTTPS for sensors';return;}
+  if(!window.DeviceOrientationEvent){message.textContent='Orientation unavailable';return;}
+  try{if(typeof DeviceOrientationEvent.requestPermission==='function' && await DeviceOrientationEvent.requestPermission()!=='granted'){message.textContent='Permission denied';return;}}catch(e){message.textContent='Sensor permission failed';return;}
+  saved={rotation:view.object3D.quaternion.clone()}; reference=null;raw=null;
+  view.setAttribute('look-controls','enabled',false);view.setAttribute('wasd-controls','enabled',false);
+  active=true;setTimeout(()=>{if(active&&!raw)message.textContent="No orientation data · stereo view only";},4000);document.querySelector("#design").hidden=true;enter.hidden=true;exit.hidden=false;reset.hidden=false;message.textContent='Waiting for sensor data; hold phone horizontally';
+  window.addEventListener('deviceorientation',orientation);
+ };
+ reset.onclick=()=>{if(raw){reference=raw.clone();view.object3D.quaternion.copy(saved.rotation);message.textContent="Tracking active · recentered";}};
+ exit.onclick=()=>{active=false;window.removeEventListener('deviceorientation',orientation);view.object3D.quaternion.copy(saved.rotation);view.setAttribute('look-controls','enabled',true);view.setAttribute('wasd-controls','enabled',true);document.querySelector("#design").hidden=false;enter.hidden=false;exit.hidden=true;reset.hidden=true;message.textContent='Normal view';};
+}
+if(scene.hasLoaded)initialise();else scene.addEventListener("loaded",initialise,{once:true});
+</script>
+</body>
+</html>
